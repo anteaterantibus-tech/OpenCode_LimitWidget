@@ -1048,12 +1048,27 @@ public partial class MainWindow : Window
 
     private void ShowNetworkBanner()
     {
-        var hint = Loc.Get("ErrNetworkHint");
-        var text = _policy.LastSuccessAt is { } last
-            ? Loc.Format("ErrNetworkStale", last.ToLocalTime().ToString("HH:mm", Ru)) + "\n" + hint
-            : Loc.Get("ErrNetwork") + "\n" + hint;
+        ShowBanner(
+            BuildNetworkStatusTip(LinkState.Down),
+            ErrorAction.Retry,
+            Loc.Get("ErrNetworkTitle"),
+            warning: true);
+    }
 
-        ShowBanner(text, ErrorAction.Retry, Loc.Get("ErrNetworkTitle"), warning: true);
+    private string BuildNetworkStatusTip(LinkState state)
+    {
+        var last = _policy.LastSuccessAt?.ToLocalTime().ToString("HH:mm", Ru);
+
+        return state switch
+        {
+            LinkState.Degraded => last is null
+                ? Loc.Get("LinkDegradedTip")
+                : Loc.Get("LinkDegradedTip") + "\n" + Loc.Format("UpdatedFormat", last),
+            LinkState.Down => (last is null
+                ? Loc.Get("ErrNetwork")
+                : Loc.Format("ErrNetworkStale", last)) + "\n" + Loc.Get("ErrNetworkHint"),
+            _ => Loc.Get("LinkOkTip"),
+        };
     }
 
     private void UpdateStaleFooter(TimeSpan delay)
@@ -1083,7 +1098,6 @@ public partial class MainWindow : Window
         TaskbarFiveHour.Text = "-";
         TaskbarWeek.Text = "-";
         TaskbarMonth.Text = "-";
-        TaskbarCard.ToolTip = message;
         UsageForecastText.Text = "";
         UsageForecastText.ToolTip = null;
         _forecastSummary = null;
@@ -1104,12 +1118,7 @@ public partial class MainWindow : Window
         CompactLiveIcon.Foreground = brush;
         TaskbarNetIcon.Foreground = brush;
         TaskbarNetLabel.Foreground = (Brush)FindResource("TextBrush");
-        var linkTip = Loc.Get(state switch
-        {
-            LinkState.Degraded => "LinkDegradedTip",
-            LinkState.Down => "LinkDownTip",
-            _ => "LinkOkTip",
-        });
+        var linkTip = BuildNetworkStatusTip(state);
 
         TaskbarNetGroup.ToolTip = linkTip;
         TaskbarNetIcon.ToolTip = linkTip;
@@ -1407,7 +1416,6 @@ public partial class MainWindow : Window
         CompactErrorText.Text = compactText ?? text;
         CompactError.ToolTip = text;
         CompactError.Visibility = Visibility.Visible;
-        TaskbarCard.ToolTip = text;
     }
 
     private void HideBanner()
