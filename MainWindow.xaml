@@ -27,6 +27,9 @@
             <MenuItem Header="{DynamicResource MenuNormal}" Click="ModeNormal_Click" />
             <MenuItem Header="{DynamicResource MenuCompact}" Click="ModeCompact_Click" />
             <MenuItem Header="{DynamicResource MenuTaskbar}" Click="ModeTaskbar_Click" />
+            <Separator x:Name="ScreenSeparator"
+                       Style="{StaticResource MenuSeparator}"
+                       Visibility="Collapsed" />
             <Separator Style="{StaticResource MenuSeparator}" />
             <MenuItem Header="{DynamicResource MenuHide}" Click="Hide_Click" />
             <Separator Style="{StaticResource MenuSeparator}" />

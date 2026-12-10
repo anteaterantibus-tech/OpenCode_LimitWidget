@@ -10,6 +10,9 @@ public partial class LimitToastWindow : Window
     private readonly DispatcherTimer _timer;
     private int _generation;
 
+    public event EventHandler<int>? ToastShown;
+    public event EventHandler? ToastHidden;
+
     public LimitToastWindow()
     {
         InitializeComponent();
@@ -47,6 +50,8 @@ public partial class LimitToastWindow : Window
             {
                 EasingFunction = new SineEase { EasingMode = EasingMode.EaseIn },
             });
+
+        ToastShown?.Invoke(this, level);
     }
 
     public void HideToast()
@@ -55,6 +60,7 @@ public partial class LimitToastWindow : Window
         BeginAnimation(OpacityProperty, null);
         Opacity = 0;
         Hide();
+        ToastHidden?.Invoke(this, EventArgs.Empty);
     }
 
     private void Position(Rect mainWindowRect, double fallbackWidth)
@@ -100,6 +106,7 @@ public partial class LimitToastWindow : Window
 
             Opacity = 0;
             Hide();
+            ToastHidden?.Invoke(this, EventArgs.Empty);
         };
 
         BeginAnimation(OpacityProperty, fade);

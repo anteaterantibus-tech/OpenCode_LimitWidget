@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
 using OpenCodeWidget.Services;
 using Application = System.Windows.Application;
 
@@ -66,6 +67,20 @@ public partial class App : Application
 
         _tray = new TrayIconManager(window, _store, _settings);
         _tray.Initialize();
+    }
+
+    private void ToolTip_Opened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToolTip toolTip)
+            return;
+
+        // Tooltips open as separate windows; keep them above the taskbar when
+        // the widget itself lives on the taskbar.
+        if (PresentationSource.FromVisual(toolTip) is System.Windows.Interop.HwndSource source &&
+            source.Handle != IntPtr.Zero)
+        {
+            TaskbarLocator.KeepOnTop(source.Handle);
+        }
     }
 
     internal static void Log(Exception ex)

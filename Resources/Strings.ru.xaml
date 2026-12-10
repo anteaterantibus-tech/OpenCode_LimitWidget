@@ -8,6 +8,8 @@
     <sys:String x:Key="MenuNormal">Обычный вид</sys:String>
     <sys:String x:Key="MenuCompact">Компактный вид</sys:String>
     <sys:String x:Key="MenuTaskbar">В панели задач</sys:String>
+    <sys:String x:Key="MenuScreenFormat">Экран {0}</sys:String>
+    <sys:String x:Key="MenuScreenPrimaryFormat">Экран {0} (основной)</sys:String>
     <sys:String x:Key="MenuHide">Скрыть в трей</sys:String>
     <sys:String x:Key="MenuExit">Выход</sys:String>
 

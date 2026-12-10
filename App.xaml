@@ -266,6 +266,7 @@
 
             <!-- Tooltip -->
             <Style TargetType="ToolTip">
+                <EventSetter Event="Opened" Handler="ToolTip_Opened" />
                 <Setter Property="Background" Value="#F21C1C20" />
                 <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 <Setter Property="BorderBrush" Value="#30FFFFFF" />

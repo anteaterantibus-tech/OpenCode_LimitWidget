@@ -8,6 +8,8 @@
     <sys:String x:Key="MenuNormal">Normal view</sys:String>
     <sys:String x:Key="MenuCompact">Compact view</sys:String>
     <sys:String x:Key="MenuTaskbar">In taskbar</sys:String>
+    <sys:String x:Key="MenuScreenFormat">Display {0}</sys:String>
+    <sys:String x:Key="MenuScreenPrimaryFormat">Display {0} (primary)</sys:String>
     <sys:String x:Key="MenuHide">Hide to tray</sys:String>
     <sys:String x:Key="MenuExit">Exit</sys:String>
 

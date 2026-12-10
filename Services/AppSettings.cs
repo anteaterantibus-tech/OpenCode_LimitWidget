@@ -8,6 +8,7 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; }
     public bool CompactMode { get; set; }
     public bool TaskbarMode { get; set; }
+    public int TaskbarScreen { get; set; }
     public bool HideInFullscreen { get; set; } = true;
     public bool NotifyOnLimits { get; set; } = true;
     public bool NotifySound { get; set; } = true;

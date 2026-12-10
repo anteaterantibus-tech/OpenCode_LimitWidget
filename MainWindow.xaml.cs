@@ -98,7 +98,7 @@ public partial class MainWindow : Window
     private bool _limitStateInitialized;
     private readonly Dictionary<string, LimitState> _limitState = new(StringComparer.Ordinal);
     private LimitToastWindow? _limitToast;
-    private DispatcherTimer? _testAlertTimer;
+    private readonly List<MenuItem> _screenItems = new();
 
     private sealed class LimitState
     {
@@ -133,7 +133,10 @@ public partial class MainWindow : Window
         _taskbarTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _taskbarTimer.Tick += (_, _) =>
         {
-            if (!_settings.TaskbarMode)
+            if (!_settings.TaskbarMode || _fullscreenActive)
+                return;
+
+            if (_settings.HideInFullscreen && IsFullscreenOnWidgetMonitor())
                 return;
 
             PositionTaskbar();
@@ -197,6 +200,7 @@ public partial class MainWindow : Window
         base.OnSourceInitialized(e);
 
         _taskbarCreatedMessage = TaskbarLocator.RegisterWindowMessage("TaskbarCreated");
+        TaskbarLocator.HideFromTaskbar(new WindowInteropHelper(this).Handle);
 
         if (PresentationSource.FromVisual(this) is HwndSource source)
         {
@@ -218,7 +222,7 @@ public partial class MainWindow : Window
                 if (handle == IntPtr.Zero)
                     return;
 
-                if (_settings.HideInFullscreen && FullscreenDetector.IsFullscreenOnSameMonitor(handle))
+                if (_settings.HideInFullscreen && IsFullscreenOnWidgetMonitor())
                     return;
 
                 _taskbarOwner = IntPtr.Zero;
@@ -260,7 +264,6 @@ public partial class MainWindow : Window
         _refreshTimer.Start();
         _api = new GoApiClient(_store.GetApiKey(_settings) ?? "");
         FooterText.Text = Loc.Format("AutoRefreshFormat", FormatInterval(_settings.RefreshSeconds));
-        UpdateAlertGlow(MaxAlertLevel(_lastSnapshot?.Status?.Access?.Meters));
         LimitSoundPlayer.Preload(_settings.NotifySoundId);
 
         if (!_settings.NotifyOnLimits)
@@ -453,7 +456,6 @@ public partial class MainWindow : Window
                     Loc.Get("ErrNoSubTitle"));
         }
 
-        UpdateAlertGlow(MaxAlertLevel(status?.Access?.Meters));
         UpdateActivity(snapshot.Activity);
         UpdatedText.Text = FormatUpdated(snapshot.FetchedAt);
         CompactUpdatedText.Text = FormatUpdated(snapshot.FetchedAt);
@@ -606,14 +608,14 @@ public partial class MainWindow : Window
         if (_fullscreenActive || _limitToast is { IsVisible: true })
             return false;
 
-        _limitToast ??= new LimitToastWindow();
+        var toast = EnsureLimitToast();
 
         var mainRect = IsVisible && ActualWidth > 1
             ? new Rect(Left, Top, ActualWidth, ActualHeight)
             : Rect.Empty;
 
         var fallbackWidth = _settings.CompactMode ? CompactWindowWidth : NormalWindowWidth;
-        _limitToast.ShowMessage(Loc.Format("PeakToastFormat", endLocal), 70, mainRect, fallbackWidth);
+        toast.ShowMessage(Loc.Format("PeakToastFormat", endLocal), 70, mainRect, fallbackWidth);
         return true;
     }
 
@@ -1134,11 +1136,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var handle = new WindowInteropHelper(this).Handle;
-        if (handle == IntPtr.Zero)
-            return;
-
-        var fullscreen = FullscreenDetector.IsFullscreenOnSameMonitor(handle);
+        var fullscreen = IsFullscreenOnWidgetMonitor();
 
         if (fullscreen)
         {
@@ -1154,6 +1152,14 @@ public partial class MainWindow : Window
                 Hide();
             }
 
+            // Do not keep the taskbar as the owner while a fullscreen app is
+            // active: an owned topmost window can pull the panel over the video.
+            if (_taskbarOwner != IntPtr.Zero)
+            {
+                TaskbarLocator.SetOwner(new WindowInteropHelper(this).Handle, IntPtr.Zero);
+                _taskbarOwner = IntPtr.Zero;
+            }
+
             return;
         }
 
@@ -1165,8 +1171,26 @@ public partial class MainWindow : Window
         if (_autoHidden)
         {
             _autoHidden = false;
-            ShowFromTray();
+
+            if (_settings.TaskbarMode)
+                PositionTaskbar();
+
+            ShowFromTray(activate: false);
         }
+    }
+
+    private bool IsFullscreenOnWidgetMonitor()
+    {
+        if (_settings.TaskbarMode)
+        {
+            var monitor = TaskbarLocator.GetMonitor(_settings.TaskbarScreen);
+            if (monitor is not null)
+                return FullscreenDetector.IsFullscreenOnMonitor(monitor.Handle);
+        }
+
+        var handle = new WindowInteropHelper(this).Handle;
+        return handle != IntPtr.Zero &&
+               FullscreenDetector.IsFullscreenOnSameMonitor(handle);
     }
 
     private void SetRefreshing(bool refreshing)
@@ -1253,39 +1277,40 @@ public partial class MainWindow : Window
         PlayLimitSound();
     }
 
+    private LimitToastWindow EnsureLimitToast()
+    {
+        if (_limitToast is null)
+        {
+            _limitToast = new LimitToastWindow();
+            _limitToast.ToastShown += (_, level) => UpdateAlertGlow(level);
+            _limitToast.ToastHidden += (_, _) => StopAlertGlow();
+        }
+
+        return _limitToast;
+    }
+
     private void ShowLimitToast(string text, int level, bool force = false)
     {
         if (!force && (!_settings.NotifyOnLimits || _fullscreenActive))
             return;
 
-        _limitToast ??= new LimitToastWindow();
+        var toast = EnsureLimitToast();
 
         var mainRect = IsVisible && ActualWidth > 1
             ? new Rect(Left, Top, ActualWidth, ActualHeight)
             : Rect.Empty;
 
         var fallbackWidth = _settings.CompactMode ? CompactWindowWidth : NormalWindowWidth;
-        _limitToast.ShowMessage(text, level, mainRect, fallbackWidth);
+        toast.ShowMessage(text, level, mainRect, fallbackWidth);
     }
 
     public void ShowTestNotification(string? soundId = null, bool playSound = true)
     {
         var text = Loc.Get("TestNotificationText");
 
-        _limitToast ??= new LimitToastWindow();
+        var toast = EnsureLimitToast();
         var fallbackWidth = _settings.CompactMode ? CompactWindowWidth : NormalWindowWidth;
-        _limitToast.ShowMessage(text, 90, Rect.Empty, fallbackWidth);
-
-        UpdateAlertGlow(90);
-
-        _testAlertTimer?.Stop();
-        _testAlertTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-        _testAlertTimer.Tick += (_, _) =>
-        {
-            _testAlertTimer?.Stop();
-            UpdateAlertGlow(MaxAlertLevel(_lastSnapshot?.Status?.Access?.Meters));
-        };
-        _testAlertTimer.Start();
+        toast.ShowMessage(text, 90, Rect.Empty, fallbackWidth);
 
         if (playSound)
             LimitSoundPlayer.Play(soundId ?? _settings.NotifySoundId);
@@ -1326,18 +1351,6 @@ public partial class MainWindow : Window
         AlertGlow.BeginAnimation(OpacityProperty, null);
         AlertGlow.Opacity = 0;
         AlertGlow.Effect = null;
-    }
-
-    private static int MaxAlertLevel(GoMeters? meters)
-    {
-        if (meters is null)
-            return 0;
-
-        return new[] { meters.FiveHour, meters.Week, meters.Month }
-            .Where(m => m is not null)
-            .Select(m => HighestThreshold(m!.Percent))
-            .DefaultIfEmpty(0)
-            .Max();
     }
 
     private static int HighestThreshold(double percent)
@@ -1414,7 +1427,7 @@ public partial class MainWindow : Window
             DispatcherPriority.ApplicationIdle);
     }
 
-    public void ShowFromTray()
+    public void ShowFromTray(bool activate = true)
     {
         _autoHidden = false;
         _hiddenByUser = false;
@@ -1425,7 +1438,9 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
 
-        Activate();
+        if (activate)
+            Activate();
+
         Topmost = false;
         Topmost = _settings.TaskbarMode || _settings.AlwaysOnTop;
     }
@@ -1593,58 +1608,95 @@ public partial class MainWindow : Window
 
     private void PositionTaskbar()
     {
-        var taskbar = TaskbarLocator.GetPrimaryTaskbar();
         var handle = new WindowInteropHelper(this).Handle;
-
         if (handle == IntPtr.Zero)
             return;
 
+        var taskbar = TaskbarLocator.GetTaskbar(_settings.TaskbarScreen);
         if (taskbar is null)
         {
-            var work = SystemParameters.WorkArea;
-            SetTaskbarBounds(
-                work.Left + 12,
-                work.Bottom - TaskbarBarHeight - 12,
-                TaskbarBarHeight,
-                TaskbarBarWidth);
-
-            if (_taskbarOwner != IntPtr.Zero)
-            {
-                TaskbarLocator.SetOwner(handle, IntPtr.Zero);
-                _taskbarOwner = IntPtr.Zero;
-            }
-
-            TaskbarLocator.KeepOnTop(handle);
+            PositionTaskbarOffTaskbar(handle);
             return;
         }
 
-        var barHeight = Math.Min(TaskbarBarHeight, taskbar.Height - 8);
-        var barWidth = Math.Min(TaskbarBarWidth, taskbar.Width - 24);
+        var scale = taskbar.Scale > 0 ? taskbar.Scale : 1.0;
+        var barHeight = Math.Min(TaskbarBarHeight, taskbar.Height / scale - 8);
+        var barWidth = Math.Min(TaskbarBarWidth, taskbar.Width / scale - 24);
 
-        var left = taskbar.Left + 12;
-        if (!TaskbarLocator.IsWindows11)
+        var widgetWidth = (ActualWidth > 1 ? ActualWidth : barWidth) * scale;
+        var left = taskbar.Left + 12 * scale;
+
+        // Windows 11 keeps the primary taskbar centered, so the left side is free.
+        // Windows 10 and secondary taskbars use the space next to the tray.
+        if (!taskbar.Primary || !TaskbarLocator.IsWindows11)
         {
-            // Windows 10 keeps app icons on the left, so use the free space near the tray.
             var trayLeft = TaskbarLocator.GetTrayLeft(taskbar.Handle);
-            var effectiveWidth = ActualWidth > 0 ? ActualWidth : barWidth;
-
             left = trayLeft is { } tray
-                ? Math.Max(taskbar.Left + 12, tray - effectiveWidth - 8)
-                : taskbar.Left + taskbar.Width - effectiveWidth - 220;
+                ? Math.Max(taskbar.Left + 12 * scale, tray - widgetWidth - 8 * scale)
+                : taskbar.Left + taskbar.Width - widgetWidth - 220 * scale;
         }
 
-        SetTaskbarBounds(
-            left,
-            taskbar.Top + (taskbar.Height - barHeight) / 2,
-            barHeight,
-            barWidth);
+        var minLeft = taskbar.Left + 8 * scale;
+        var maxLeft = Math.Max(minLeft, taskbar.Left + taskbar.Width - widgetWidth - 8 * scale);
+        left = Math.Clamp(left, minLeft, maxLeft);
 
-        if (_taskbarOwner != taskbar.Handle)
+        var top = taskbar.Top + (taskbar.Height - barHeight * scale) / 2;
+
+        var ownScale = TaskbarLocator.GetScale(handle);
+        SetTaskbarBounds(left / ownScale, top / ownScale, barHeight, barWidth);
+        TaskbarLocator.MoveWindow(handle, (int)Math.Round(left), (int)Math.Round(top));
+
+        if (taskbar.Native)
         {
-            TaskbarLocator.SetOwner(handle, taskbar.Handle);
-            _taskbarOwner = taskbar.Handle;
+            if (_taskbarOwner != taskbar.Handle)
+            {
+                TaskbarLocator.SetOwner(handle, taskbar.Handle);
+                _taskbarOwner = taskbar.Handle;
+                TaskbarLocator.KeepOnTop(handle);
+            }
+        }
+        else if (_taskbarOwner != IntPtr.Zero)
+        {
+            // Third-party taskbars (DisplayFusion) may restart and take their
+            // owned windows with them, so stay independent but topmost.
+            TaskbarLocator.SetOwner(handle, IntPtr.Zero);
+            _taskbarOwner = IntPtr.Zero;
             TaskbarLocator.KeepOnTop(handle);
         }
+    }
+
+    private void PositionTaskbarOffTaskbar(IntPtr handle)
+    {
+        var monitor = TaskbarLocator.GetMonitor(_settings.TaskbarScreen);
+        var ownScale = TaskbarLocator.GetScale(handle);
+
+        if (monitor is null)
+        {
+            var work = SystemParameters.WorkArea;
+            SetTaskbarBounds(
+                work.Right - TaskbarBarWidth - 12,
+                work.Bottom - TaskbarBarHeight - 12,
+                TaskbarBarHeight,
+                TaskbarBarWidth);
+        }
+        else
+        {
+            var scale = monitor.Scale > 0 ? monitor.Scale : ownScale;
+            var widgetWidth = (ActualWidth > 1 ? ActualWidth : TaskbarBarWidth) * scale;
+            var left = monitor.Left + monitor.Width - widgetWidth - 12 * scale;
+            var top = monitor.Top + monitor.Height - (TaskbarBarHeight + 12) * scale;
+
+            SetTaskbarBounds(left / ownScale, top / ownScale, TaskbarBarHeight, TaskbarBarWidth);
+            TaskbarLocator.MoveWindow(handle, (int)Math.Round(left), (int)Math.Round(top));
+        }
+
+        if (_taskbarOwner != IntPtr.Zero)
+        {
+            TaskbarLocator.SetOwner(handle, IntPtr.Zero);
+            _taskbarOwner = IntPtr.Zero;
+        }
+
+        TaskbarLocator.KeepOnTop(handle);
     }
 
     private void OnForegroundChanged()
@@ -1664,17 +1716,25 @@ public partial class MainWindow : Window
         if (handle == IntPtr.Zero)
             return;
 
-        if (_settings.HideInFullscreen && FullscreenDetector.IsFullscreenOnSameMonitor(handle))
+        if (_settings.HideInFullscreen && IsFullscreenOnWidgetMonitor())
             return;
 
-        var taskbar = TaskbarLocator.GetPrimaryTaskbar();
+        var taskbar = TaskbarLocator.GetTaskbar(_settings.TaskbarScreen);
         if (taskbar is null)
             return;
 
-        if (_taskbarOwner != taskbar.Handle)
+        if (taskbar.Native)
         {
-            TaskbarLocator.SetOwner(handle, taskbar.Handle);
-            _taskbarOwner = taskbar.Handle;
+            if (_taskbarOwner != taskbar.Handle)
+            {
+                TaskbarLocator.SetOwner(handle, taskbar.Handle);
+                _taskbarOwner = taskbar.Handle;
+            }
+        }
+        else if (_taskbarOwner != IntPtr.Zero)
+        {
+            TaskbarLocator.SetOwner(handle, IntPtr.Zero);
+            _taskbarOwner = IntPtr.Zero;
         }
 
         TaskbarLocator.KeepOnTop(handle);
@@ -1689,7 +1749,7 @@ public partial class MainWindow : Window
         if (handle == IntPtr.Zero)
             return;
 
-        if (_settings.HideInFullscreen && FullscreenDetector.IsFullscreenOnSameMonitor(handle))
+        if (_settings.HideInFullscreen && IsFullscreenOnWidgetMonitor())
             return;
 
         if (!IsVisible)
@@ -1861,10 +1921,63 @@ public partial class MainWindow : Window
         if (sender is not ContextMenu menu)
             return;
 
+        BuildScreenMenu(menu);
+
         if (PresentationSource.FromVisual(menu) is HwndSource source)
         {
             TaskbarLocator.ClampToWorkArea(source.Handle);
             TaskbarLocator.KeepOnTop(source.Handle);
+        }
+    }
+
+    private void BuildScreenMenu(ContextMenu menu)
+    {
+        foreach (var item in _screenItems)
+            menu.Items.Remove(item);
+        _screenItems.Clear();
+
+        var monitors = TaskbarLocator.GetMonitors();
+        ScreenSeparator.Visibility = monitors.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (monitors.Count <= 1)
+            return;
+
+        var selected = Math.Clamp(_settings.TaskbarScreen, 0, monitors.Count - 1);
+        var insertAt = menu.Items.IndexOf(ScreenSeparator);
+
+        for (var i = 0; i < monitors.Count; i++)
+        {
+            var screen = i;
+            var label = monitors[i].Primary
+                ? Loc.Format("MenuScreenPrimaryFormat", i + 1)
+                : Loc.Format("MenuScreenFormat", i + 1);
+
+            var item = new MenuItem
+            {
+                Header = (i == selected ? "✓ " : "    ") + label,
+            };
+
+            item.Click += (_, _) => SelectTaskbarScreen(screen);
+            menu.Items.Insert(insertAt + i, item);
+            _screenItems.Add(item);
+        }
+    }
+
+    private void SelectTaskbarScreen(int index)
+    {
+        _settings.TaskbarScreen = Math.Max(0, index);
+
+        if (!_settings.TaskbarMode)
+            SetMode(WidgetMode.Taskbar);
+        else
+            PositionTaskbar();
+
+        try
+        {
+            _store.Save(_settings);
+        }
+        catch
+        {
+            // The screen still applies for this session.
         }
     }
 

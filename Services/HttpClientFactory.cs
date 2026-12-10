@@ -2,6 +2,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Security.Authentication;
 
 namespace OpenCodeWidget.Services;
 
@@ -19,6 +20,14 @@ internal static class HttpClientFactory
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             UseProxy = false,
             ConnectCallback = ConnectPreferIpv4Async,
+
+            // Some operators/Cloudflare edges reset the TLS 1.3 handshake
+            // ("unexpected EOF") while TLS 1.2 works reliably. Cloudflare
+            // supports TLS 1.2, so pin it instead of failing every refresh.
+            SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+            {
+                EnabledSslProtocols = SslProtocols.Tls12,
+            },
         };
 
         return new HttpClient(handler)

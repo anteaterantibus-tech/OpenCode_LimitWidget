@@ -45,7 +45,7 @@ public sealed class TrayIconManager : IDisposable
         {
             Font = new Font("Segoe UI", 9f, FontStyle.Bold),
         };
-        showItem.Click += (_, _) => OnUi(_window.ShowFromTray);
+        showItem.Click += (_, _) => OnUi(() => _window.ShowFromTray());
         _showItem = showItem;
 
         var refreshItem = new WinForms.ToolStripMenuItem(Loc.Get("TrayRefresh"));
@@ -113,7 +113,7 @@ public sealed class TrayIconManager : IDisposable
             ContextMenuStrip = menu,
         };
 
-        _notifyIcon.DoubleClick += (_, _) => OnUi(_window.ShowFromTray);
+        _notifyIcon.DoubleClick += (_, _) => OnUi(() => _window.ShowFromTray());
 
         Loc.Changed += Relocalize;
     }
